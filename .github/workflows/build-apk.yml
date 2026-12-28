@@ -15,24 +15,33 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  build-and-deploy:
+  build-apk:
     runs-on: ubuntu-latest
-    environment:
-      name: github-pages
-      url: ${{ steps.deployment.outputs.page_url }}
+    outputs:
+      sha256: ${{ steps.bundle.outputs.sha256 }}
+      size_mb: ${{ steps.bundle.outputs.size_mb }}
 
     steps:
       - name: Repository auschecken
         uses: actions/checkout@v4
 
-      - name: JDK 17 einrichten
+      - name: JDK 21 einrichten
         uses: actions/setup-java@v4
         with:
           distribution: temurin
-          java-version: "17"
+          java-version: "21"
 
       - name: Android SDK einrichten
         uses: android-actions/setup-android@v3
+
+      - name: Android SDK Lizenzen akzeptieren & Pakete prüfen
+        run: |
+          SDK_DIR="${ANDROID_HOME:-$ANDROID_SDK_ROOT}"
+          echo "ANDROID_HOME=$SDK_DIR" >> "$GITHUB_ENV"
+          echo "ANDROID_SDK_ROOT=$SDK_DIR" >> "$GITHUB_ENV"
+          yes | sdkmanager --licenses > /dev/null 2>&1 || true
+          sdkmanager --install "platform-tools" "platforms;android-37.0" "build-tools;37.0.0" || \
+            sdkmanager --install "platform-tools" "platforms;android-36" "build-tools;36.0.0"
 
       - name: Gradle 9.3.1 einrichten
         uses: gradle/actions/setup-gradle@v4
@@ -58,11 +67,13 @@ jobs:
           fi
 
       - name: Android APK bauen (Debug)
+        env:
+          JAVA_TOOL_OPTIONS: "-Dfile.encoding=UTF-8"
         run: |
           if [ -x ./gradlew ]; then
-            ./gradlew :app:assembleDebug --no-daemon
+            ./gradlew :app:assembleDebug --no-daemon --stacktrace
           else
-            gradle :app:assembleDebug --no-daemon
+            gradle :app:assembleDebug --no-daemon --stacktrace
           fi
 
       - name: GitHub Pages Bundle mit APK und Build-Infos vorbereiten
@@ -72,28 +83,38 @@ jobs:
           cp docs/index.html _site/index.html
           APK_SRC="app/build/outputs/apk/debug/app-debug.apk"
           APK_OUT="_site/cyber-lotto-analyse.apk"
+          if [ ! -f "$APK_SRC" ]; then
+            echo "APK nicht gefunden unter $APK_SRC" >&2
+            find app/build/outputs -maxdepth 4 2>/dev/null || true
+            exit 1
+          fi
           cp "$APK_SRC" "$APK_OUT"
 
           SHA256=$(sha256sum "$APK_OUT" | awk '{print $1}')
           BYTES=$(stat -c%s "$APK_OUT")
-          SIZE_MB=$(awk "BEGIN {printf \"%.2f\", $BYTES / (1024 * 1024)}")
+          SIZE_MB=$(awk -v b="$BYTES" 'BEGIN {printf "%.2f", b / (1024 * 1024)}')
           BUILD_DATE=$(date -u +"%d.%m.%Y · %H:%M UTC")
-          SHORT_SHA="${GITHUB_SHA::7}"
+          SHORT_SHA="${GITHUB_SHA:0:7}"
 
-          cat > _site/build-info.json <<EOF
-          {
-            "appName": "Cyber Lotto Analyse",
-            "version": "1.0",
-            "apkFile": "cyber-lotto-analyse.apk",
-            "sha256": "$SHA256",
-            "sizeBytes": $BYTES,
-            "sizeMb": "$SIZE_MB MB",
-            "buildDate": "$BUILD_DATE",
-            "commitSha": "$SHORT_SHA",
-            "repositoryUrl": "https://github.com/${GITHUB_REPOSITORY}",
-            "releaseUrl": "https://github.com/${GITHUB_REPOSITORY}/releases/latest"
+          export SHA256 BYTES SIZE_MB BUILD_DATE SHORT_SHA
+          python3 - <<'PYEOF'
+          import json, os
+          repo = os.environ.get("GITHUB_REPOSITORY", "")
+          info = {
+              "appName": "Cyber Lotto Analyse",
+              "version": "1.0",
+              "apkFile": "cyber-lotto-analyse.apk",
+              "sha256": os.environ["SHA256"],
+              "sizeBytes": int(os.environ["BYTES"]),
+              "sizeMb": f"{os.environ['SIZE_MB']} MB",
+              "buildDate": os.environ["BUILD_DATE"],
+              "commitSha": os.environ["SHORT_SHA"],
+              "repositoryUrl": f"https://github.com/{repo}",
+              "releaseUrl": f"https://github.com/{repo}/releases/latest",
           }
-          EOF
+          with open("_site/build-info.json", "w", encoding="utf-8") as f:
+              json.dump(info, f, indent=2, ensure_ascii=False)
+          PYEOF
 
           echo "sha256=$SHA256" >> "$GITHUB_OUTPUT"
           echo "size_mb=$SIZE_MB" >> "$GITHUB_OUTPUT"
@@ -119,13 +140,23 @@ jobs:
           files: _site/cyber-lotto-analyse.apk
           make_latest: "true"
 
-      - name: GitHub Pages konfigurieren
-        uses: actions/configure-pages@v5
-
       - name: GitHub Pages Artifact hochladen
         uses: actions/upload-pages-artifact@v3
         with:
           path: _site
+
+  deploy-pages:
+    needs: build-apk
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+
+    steps:
+      - name: GitHub Pages konfigurieren
+        uses: actions/configure-pages@v5
+        with:
+          enablement: true
 
       - name: GitHub Pages veröffentlichen
         id: deployment
