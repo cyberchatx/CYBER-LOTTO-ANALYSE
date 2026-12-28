@@ -17,6 +17,10 @@ concurrency:
 jobs:
   build-apk:
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      pages: write
+      id-token: write
     outputs:
       sha256: ${{ steps.bundle.outputs.sha256 }}
       size_mb: ${{ steps.bundle.outputs.size_mb }}
@@ -32,30 +36,58 @@ jobs:
           java-version: "21"
 
       - name: Android SDK einrichten
-        uses: android-actions/setup-android@v3
+        uses: android-actions/setup-android@v4
+        with:
+          packages: ""
 
-      - name: Android SDK Lizenzen akzeptieren & Pakete installieren
+      - name: Android SDK Pakete installieren (API 37.0)
+        shell: bash
         run: |
-          SDK_DIR="${ANDROID_HOME:-$ANDROID_SDK_ROOT}"
-          if [ -z "$SDK_DIR" ]; then
-            echo "ANDROID_HOME und ANDROID_SDK_ROOT sind nicht gesetzt." >&2
+          SDK_DIR="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
+          if [ ! -d "$SDK_DIR" ]; then
+            echo "Android SDK Verzeichnis nicht gefunden: $SDK_DIR" >&2
             exit 1
           fi
           echo "ANDROID_HOME=$SDK_DIR" >> "$GITHUB_ENV"
           echo "ANDROID_SDK_ROOT=$SDK_DIR" >> "$GITHUB_ENV"
-          yes | sdkmanager --licenses > /dev/null 2>&1 || true
-          if ! sdkmanager --install "platform-tools" "platforms;android-37.0" "build-tools;37.0.0"; then
-            echo "Installation von android-37.0 / build-tools;37.0.0 fehlgeschlagen. Verfügbare Pakete:" >&2
-            sdkmanager --list 2>/dev/null | grep -E "platforms;android-3[67]|build-tools;3[67]" || true
+
+          SDKMANAGER=""
+          if [ -x "$SDK_DIR/cmdline-tools/latest/bin/sdkmanager" ]; then
+            SDKMANAGER="$SDK_DIR/cmdline-tools/latest/bin/sdkmanager"
+          elif command -v sdkmanager >/dev/null 2>&1; then
+            SDKMANAGER="$(command -v sdkmanager)"
+          else
+            echo "sdkmanager wurde nicht gefunden unter $SDK_DIR." >&2
+            ls -la "$SDK_DIR" || true
             exit 1
           fi
 
-      - name: Gradle 9.3.1 einrichten
-        uses: gradle/actions/setup-gradle@v4
-        with:
-          gradle-version: "9.3.1"
+          # Avoid bash pipefail SIGPIPE exit 141 from `yes`
+          set +o pipefail
+          yes | "$SDKMANAGER" --sdk_root="$SDK_DIR" --licenses >/dev/null 2>&1 || true
+          set -o pipefail
 
-      - name: Debug-Keystore für CI bereitstellen
+          if ! "$SDKMANAGER" --sdk_root="$SDK_DIR" --install "platform-tools" "platforms;android-37.0" "build-tools;37.0.0"; then
+            echo "Installation von android-37.0 / build-tools;37.0.0 fehlgeschlagen. Verfügbare Pakete:" >&2
+            "$SDKMANAGER" --sdk_root="$SDK_DIR" --list 2>/dev/null | grep -E "platforms;android-3[67]|build-tools;3[67]" || true
+            exit 1
+          fi
+
+          # Workaround for AGP/tools searching for 'android-37' instead of 'android-37.0'
+          if [ -d "$SDK_DIR/platforms/android-37.0" ] && [ ! -e "$SDK_DIR/platforms/android-37" ]; then
+            ln -s android-37.0 "$SDK_DIR/platforms/android-37"
+          fi
+
+          echo "Installierte Android-Plattformen:"
+          ls -la "$SDK_DIR/platforms" "$SDK_DIR/build-tools"
+
+      - name: Gradle Cache & Wrapper einrichten
+        uses: gradle/actions/setup-gradle@v6
+        with:
+          cache-provider: basic
+
+      - name: Debug-Keystore für CI bereitstellen und prüfen
+        shell: bash
         run: |
           if [ ! -f debug.keystore ]; then
             if [ -f debug.keystore.base64 ]; then
@@ -72,20 +104,27 @@ jobs:
                 -dname "CN=Android Debug,O=Android,C=US"
             fi
           fi
+          keytool -list -keystore debug.keystore -storepass android >/dev/null
+          echo "Debug-Keystore ist gültig."
 
       - name: Android APK bauen (Debug)
+        shell: bash
         env:
           JAVA_TOOL_OPTIONS: "-Dfile.encoding=UTF-8"
         run: |
           if [ -f ./gradlew ] && [ -f ./gradle/wrapper/gradle-wrapper.jar ]; then
+            sed -i 's/\r$//' ./gradlew
             chmod +x ./gradlew
-            ./gradlew :app:assembleDebug --no-daemon --stacktrace
+            ./gradlew :app:assembleDebug --no-daemon --stacktrace \
+              -Dorg.gradle.jvmargs="-Xmx3g -Dfile.encoding=UTF-8"
           else
-            gradle :app:assembleDebug --no-daemon --stacktrace
+            echo "gradlew oder gradle-wrapper.jar fehlt im Repository!" >&2
+            exit 1
           fi
 
       - name: GitHub Pages Bundle mit APK und Build-Infos vorbereiten
         id: bundle
+        shell: bash
         run: |
           rm -rf _site
           mkdir -p _site
@@ -103,8 +142,8 @@ jobs:
 
           APK_SRC="app/build/outputs/apk/debug/app-debug.apk"
           APK_OUT="_site/cyber-lotto-analyse.apk"
-          if [ ! -f "$APK_SRC" ]; then
-            echo "APK nicht gefunden unter $APK_SRC" >&2
+          if [ ! -s "$APK_SRC" ]; then
+            echo "APK fehlt oder ist leer unter $APK_SRC" >&2
             find app/build/outputs -maxdepth 4 2>/dev/null || true
             exit 1
           fi
@@ -138,6 +177,7 @@ jobs:
 
           echo "sha256=$SHA256" >> "$GITHUB_OUTPUT"
           echo "size_mb=$SIZE_MB" >> "$GITHUB_OUTPUT"
+          echo "APK bereit: $SIZE_MB MB · SHA-256: $SHA256"
 
       - name: APK als GitHub Artifact speichern
         uses: actions/upload-artifact@v4
@@ -147,7 +187,7 @@ jobs:
           retention-days: 90
 
       - name: GitHub Release erstellen/aktualisieren
-        uses: softprops/action-gh-release@v2
+        uses: softprops/action-gh-release@v3
         continue-on-error: true
         with:
           tag_name: latest
@@ -161,23 +201,25 @@ jobs:
           make_latest: "true"
 
       - name: GitHub Pages Artifact hochladen
-        uses: actions/upload-pages-artifact@v3
+        uses: actions/upload-pages-artifact@v5
         with:
           path: _site
 
   deploy-pages:
     needs: build-apk
     runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
     environment:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}
 
     steps:
+      # Hinweis: In GitHub unter Settings -> Pages -> Source einmalig "GitHub Actions" wählen.
       - name: GitHub Pages konfigurieren
-        uses: actions/configure-pages@v5
-        with:
-          enablement: true
+        uses: actions/configure-pages@v6
 
       - name: GitHub Pages veröffentlichen
         id: deployment
-        uses: actions/deploy-pages@v4
+        uses: actions/deploy-pages@v5
