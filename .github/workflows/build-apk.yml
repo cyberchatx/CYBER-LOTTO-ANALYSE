@@ -34,25 +34,32 @@ jobs:
       - name: Android SDK einrichten
         uses: android-actions/setup-android@v3
 
-      - name: Android SDK Lizenzen akzeptieren & Pakete prüfen
+      - name: Android SDK Lizenzen akzeptieren & Pakete installieren
         run: |
           SDK_DIR="${ANDROID_HOME:-$ANDROID_SDK_ROOT}"
+          if [ -z "$SDK_DIR" ]; then
+            echo "ANDROID_HOME und ANDROID_SDK_ROOT sind nicht gesetzt." >&2
+            exit 1
+          fi
           echo "ANDROID_HOME=$SDK_DIR" >> "$GITHUB_ENV"
           echo "ANDROID_SDK_ROOT=$SDK_DIR" >> "$GITHUB_ENV"
           yes | sdkmanager --licenses > /dev/null 2>&1 || true
-          sdkmanager --install "platform-tools" "platforms;android-37.0" "build-tools;37.0.0" || \
-            sdkmanager --install "platform-tools" "platforms;android-36" "build-tools;36.0.0"
+          if ! sdkmanager --install "platform-tools" "platforms;android-37.0" "build-tools;37.0.0"; then
+            echo "Installation von android-37.0 / build-tools;37.0.0 fehlgeschlagen. Verfügbare Pakete:" >&2
+            sdkmanager --list 2>/dev/null | grep -E "platforms;android-3[67]|build-tools;3[67]" || true
+            exit 1
+          fi
 
       - name: Gradle 9.3.1 einrichten
         uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: "9.3.1"
 
-      - name: Debug-Keystore für CI erzeugen (falls nicht vorhanden)
+      - name: Debug-Keystore für CI bereitstellen
         run: |
           if [ ! -f debug.keystore ]; then
             if [ -f debug.keystore.base64 ]; then
-              base64 -d debug.keystore.base64 > debug.keystore
+              tr -d '[:space:]' < debug.keystore.base64 | base64 -d > debug.keystore
             else
               keytool -genkeypair -v \
                 -keystore debug.keystore \
@@ -70,7 +77,8 @@ jobs:
         env:
           JAVA_TOOL_OPTIONS: "-Dfile.encoding=UTF-8"
         run: |
-          if [ -x ./gradlew ]; then
+          if [ -f ./gradlew ] && [ -f ./gradle/wrapper/gradle-wrapper.jar ]; then
+            chmod +x ./gradlew
             ./gradlew :app:assembleDebug --no-daemon --stacktrace
           else
             gradle :app:assembleDebug --no-daemon --stacktrace
@@ -79,8 +87,20 @@ jobs:
       - name: GitHub Pages Bundle mit APK und Build-Infos vorbereiten
         id: bundle
         run: |
+          rm -rf _site
           mkdir -p _site
-          cp docs/index.html _site/index.html
+
+          if [ -f index.html ]; then
+            cp index.html _site/index.html
+          elif [ -f docs/index.html ]; then
+            cp docs/index.html _site/index.html
+          else
+            echo "Weder index.html noch docs/index.html gefunden!" >&2
+            exit 1
+          fi
+
+          touch _site/.nojekyll
+
           APK_SRC="app/build/outputs/apk/debug/app-debug.apk"
           APK_OUT="_site/cyber-lotto-analyse.apk"
           if [ ! -f "$APK_SRC" ]; then
@@ -109,8 +129,8 @@ jobs:
               "sizeMb": f"{os.environ['SIZE_MB']} MB",
               "buildDate": os.environ["BUILD_DATE"],
               "commitSha": os.environ["SHORT_SHA"],
-              "repositoryUrl": f"https://github.com/{repo}",
-              "releaseUrl": f"https://github.com/{repo}/releases/latest",
+              "repositoryUrl": f"https://github.com/{repo}" if repo else "",
+              "releaseUrl": f"https://github.com/{repo}/releases/latest" if repo else "",
           }
           with open("_site/build-info.json", "w", encoding="utf-8") as f:
               json.dump(info, f, indent=2, ensure_ascii=False)

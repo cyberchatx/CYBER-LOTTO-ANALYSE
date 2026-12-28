@@ -291,7 +291,7 @@
           </svg>
           APK herunterladen
         </a>
-        <a id="release-link" class="btn-secondary" href="./cyber-lotto-analyse.apk" target="_blank" rel="noopener noreferrer">
+        <a id="release-link" class="btn-secondary" href="#" target="_blank" rel="noopener noreferrer" style="display: none;">
           GitHub Release öffnen
         </a>
       </div>
@@ -378,6 +378,16 @@
   </main>
 
   <script>
+    const statusEl = document.getElementById('build-status');
+    const downloadBtn = document.getElementById('download-apk');
+    const releaseLink = document.getElementById('release-link');
+
+    function showMissingApkHint() {
+      statusEl.textContent =
+        'Hinweis: cyber-lotto-analyse.apk wurde in diesem Ordner noch nicht gefunden. Bitte den GitHub-Actions-Workflow starten oder die APK neben index.html ablegen.';
+      statusEl.style.color = '#FCD34D';
+    }
+
     fetch('./build-info.json', { cache: 'no-store' })
       .then((res) => {
         if (!res.ok) throw new Error('Build-Metadaten nicht gefunden');
@@ -389,19 +399,39 @@
         document.getElementById('meta-date').textContent = info.buildDate || '–';
         document.getElementById('meta-commit').textContent = info.commitSha || '–';
         document.getElementById('meta-sha').textContent = info.sha256 || '–';
-        document.getElementById('build-status').textContent =
-          'Aktueller Release-Build bereit zum direkten Download.';
+        statusEl.textContent = 'Aktueller Build bereit zum direkten Download.';
 
-        if (info.apkFile) {
-          document.getElementById('download-apk').setAttribute('href', './' + encodeURIComponent(info.apkFile));
-        }
+        const apkFile = info.apkFile || 'cyber-lotto-analyse.apk';
+        const apkUrl = './' + encodeURIComponent(apkFile);
+        downloadBtn.setAttribute('href', apkUrl);
+        downloadBtn.setAttribute('download', apkFile);
+
         if (info.releaseUrl && /^https:\/\/github\.com\//.test(info.releaseUrl)) {
-          document.getElementById('release-link').setAttribute('href', info.releaseUrl);
+          releaseLink.setAttribute('href', info.releaseUrl);
+          releaseLink.style.display = 'inline-flex';
+        } else {
+          releaseLink.style.display = 'none';
+        }
+
+        if (window.location.protocol.startsWith('http')) {
+          fetch(apkUrl, { method: 'HEAD', cache: 'no-store' })
+            .then((headRes) => {
+              if (!headRes.ok) showMissingApkHint();
+            })
+            .catch(() => {});
         }
       })
       .catch(() => {
-        document.getElementById('build-status').textContent =
-          'Hinweis: Build-Metadaten werden automatisch beim ersten GitHub-Actions-Lauf befüllt.';
+        releaseLink.style.display = 'none';
+        statusEl.textContent =
+          'Hinweis: Build-Metadaten werden automatisch beim GitHub-Actions-Build erstellt.';
+        if (window.location.protocol.startsWith('http')) {
+          fetch('./cyber-lotto-analyse.apk', { method: 'HEAD', cache: 'no-store' })
+            .then((headRes) => {
+              if (!headRes.ok) showMissingApkHint();
+            })
+            .catch(() => {});
+        }
       });
   </script>
 </body>
