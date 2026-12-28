@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="obsidian_bg">#FF070B12</color>
+    <color name="carbon_surface">#FF0E1522</color>
+    <color name="euro_blue">#FF3B82F6</color>
+    <color name="star_gold">#FFF5B731</color>
+    <color name="swiss_crimson">#FFEF4444</color>
+    <color name="alpine_mint">#FF10B981</color>
+</resources>

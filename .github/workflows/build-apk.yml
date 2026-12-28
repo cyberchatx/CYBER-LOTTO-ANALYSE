@@ -1,0 +1,132 @@
+name: Build APK & Publish Cyber Lotto Analyse
+
+on:
+  push:
+    branches: ["main", "master"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  pages: write
+  id-token: write
+
+concurrency:
+  group: "pages-apk"
+  cancel-in-progress: false
+
+jobs:
+  build-and-deploy:
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+
+    steps:
+      - name: Repository auschecken
+        uses: actions/checkout@v4
+
+      - name: JDK 17 einrichten
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Android SDK einrichten
+        uses: android-actions/setup-android@v3
+
+      - name: Gradle 9.3.1 einrichten
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "9.3.1"
+
+      - name: Debug-Keystore für CI erzeugen (falls nicht vorhanden)
+        run: |
+          if [ ! -f debug.keystore ]; then
+            if [ -f debug.keystore.base64 ]; then
+              base64 -d debug.keystore.base64 > debug.keystore
+            else
+              keytool -genkeypair -v \
+                -keystore debug.keystore \
+                -storepass android \
+                -alias androiddebugkey \
+                -keypass android \
+                -keyalg RSA \
+                -keysize 2048 \
+                -validity 10000 \
+                -dname "CN=Android Debug,O=Android,C=US"
+            fi
+          fi
+
+      - name: Android APK bauen (Debug)
+        run: |
+          if [ -x ./gradlew ]; then
+            ./gradlew :app:assembleDebug --no-daemon
+          else
+            gradle :app:assembleDebug --no-daemon
+          fi
+
+      - name: GitHub Pages Bundle mit APK und Build-Infos vorbereiten
+        id: bundle
+        run: |
+          mkdir -p _site
+          cp docs/index.html _site/index.html
+          APK_SRC="app/build/outputs/apk/debug/app-debug.apk"
+          APK_OUT="_site/cyber-lotto-analyse.apk"
+          cp "$APK_SRC" "$APK_OUT"
+
+          SHA256=$(sha256sum "$APK_OUT" | awk '{print $1}')
+          BYTES=$(stat -c%s "$APK_OUT")
+          SIZE_MB=$(awk "BEGIN {printf \"%.2f\", $BYTES / (1024 * 1024)}")
+          BUILD_DATE=$(date -u +"%d.%m.%Y · %H:%M UTC")
+          SHORT_SHA="${GITHUB_SHA::7}"
+
+          cat > _site/build-info.json <<EOF
+          {
+            "appName": "Cyber Lotto Analyse",
+            "version": "1.0",
+            "apkFile": "cyber-lotto-analyse.apk",
+            "sha256": "$SHA256",
+            "sizeBytes": $BYTES,
+            "sizeMb": "$SIZE_MB MB",
+            "buildDate": "$BUILD_DATE",
+            "commitSha": "$SHORT_SHA",
+            "repositoryUrl": "https://github.com/${GITHUB_REPOSITORY}",
+            "releaseUrl": "https://github.com/${GITHUB_REPOSITORY}/releases/latest"
+          }
+          EOF
+
+          echo "sha256=$SHA256" >> "$GITHUB_OUTPUT"
+          echo "size_mb=$SIZE_MB" >> "$GITHUB_OUTPUT"
+
+      - name: APK als GitHub Artifact speichern
+        uses: actions/upload-artifact@v4
+        with:
+          name: cyber-lotto-analyse-apk
+          path: _site/cyber-lotto-analyse.apk
+          retention-days: 90
+
+      - name: GitHub Release erstellen/aktualisieren
+        uses: softprops/action-gh-release@v2
+        continue-on-error: true
+        with:
+          tag_name: latest
+          name: "Cyber Lotto Analyse APK (Latest)"
+          body: |
+            Automatisch gebaute Android-APK für **Cyber Lotto Analyse**.
+            - **SHA-256:** `${{ steps.bundle.outputs.sha256 }}`
+            - **Dateigrösse:** ${{ steps.bundle.outputs.size_mb }} MB
+            - **Commit:** `${{ github.sha }}`
+          files: _site/cyber-lotto-analyse.apk
+          make_latest: "true"
+
+      - name: GitHub Pages konfigurieren
+        uses: actions/configure-pages@v5
+
+      - name: GitHub Pages Artifact hochladen
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: _site
+
+      - name: GitHub Pages veröffentlichen
+        id: deployment
+        uses: actions/deploy-pages@v4
