@@ -70,22 +70,35 @@ class LocalStatisticalBriefingProvider : IntelligenceBriefingProvider {
             backtest.summaryStatement
         }
 
+        val bonusSummaryText = if (stats.bonusDataAvailable) {
+            "Getrennte ${lotteryType.bonusLabel}-Analyse (1–${lotteryType.bonusMax}, ${stats.bonusDrawCount} Ziehungen): " +
+                "Häufigste: $hotBonus · Seltenste: $coldBonus · Chi² p=${fmtP(stats.bonusUniformPValue)}."
+        } else {
+            "${lotteryType.bonusLabel}-Analyse (1–${lotteryType.bonusMax}): Im importierten Archivzeitraum fehlen " +
+                "aktuelle ${lotteryType.bonusPluralLabel}. Es werden keine fehlenden Werte erfunden."
+        }
+
+        val archiveSuffix = if (quality.archiveCount > stats.drawCount) {
+            " · Gesamtarchiv: ${quality.archiveCount} Ziehungen"
+        } else {
+            ""
+        }
+
         return IntelligenceBriefing(
             lotteryType = lotteryType,
             generatedAtMillis = now,
             engineLabel = "Deterministische Analyse-Engine (Lokal)",
-            headline = "${lotteryType.displayName}: Auswertung von ${stats.drawCount} verifizierten Ziehungen",
+            headline = "${lotteryType.displayName}: Auswertung der letzten ${stats.drawCount} Ziehungen",
             observationSummary = "Statistische Beobachtung (keine Vorhersage): " +
                 "Am häufigsten gezogen: $hotList. Am seltensten: $coldList. " +
                 "Auffälligstes Paar: $topPair. $uniformityText " +
                 "Gerade/Ungerade: ${stats.evenCount}/${stats.oddCount}, Ø Summe ${fmt(stats.averageSum)}.",
-            bonusSummary = "Getrennte ${lotteryType.bonusLabel}-Analyse (1–${lotteryType.bonusMax}): " +
-                "Häufigste: $hotBonus · Seltenste: $coldBonus · Chi² p=${fmtP(stats.bonusUniformPValue)}.",
+            bonusSummary = bonusSummaryText,
             backtestVerdict = backtestText,
             methodologicalWarning = "Spielerfehlschluss-Schutz (Gambler’s Fallacy): " +
                 "Lange nicht gezogene Zahlen werden nicht automatisch wahrscheinlicher. " +
                 "Alle erstellten Kombinationen sind rein statistische Vorschläge, niemals Gewinnprognosen.",
-            dataQualityNote = "Qualitätsstatus: ${quality.statusLabel} · Zeitraum: " +
+            dataQualityNote = "Qualitätsstatus: ${quality.statusLabel}$archiveSuffix · Zeitraum: " +
                 "${quality.earliestDate ?: "–"} bis ${quality.latestDate ?: "–"} · " +
                 "Duplikate: ${quality.duplicateCount} · Konflikte: ${quality.conflictCount} · " +
                 "Fehlende Termine: ${quality.missingScheduleCount}.",

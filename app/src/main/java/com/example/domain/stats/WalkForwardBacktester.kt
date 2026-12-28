@@ -24,10 +24,16 @@ object WalkForwardBacktester {
         rawDraws: List<DrawRecord>,
         modelVersion: String = CURRENT_MODEL_VERSION,
     ): BacktestReport? {
-        val chronological = rawDraws
-            .filter { it.lotteryType == lotteryType && it.isFormatValid() }
+        val currentEra = rawDraws
+            .filter { it.lotteryType == lotteryType && it.isCurrentFormatEra() }
             .sortedBy { it.drawDate }
-            .takeLast(100)
+        val chronological = (if (currentEra.size >= 8) {
+            currentEra
+        } else {
+            rawDraws
+                .filter { it.lotteryType == lotteryType && it.isMainFormatValid() }
+                .sortedBy { it.drawDate }
+        }).takeLast(100)
 
         val minHistory = when {
             chronological.size >= 40 -> 20
@@ -51,7 +57,8 @@ object WalkForwardBacktester {
             val history = chronological.subList(0, t)
             val actual = chronological[t]
             val actualMain = actual.mainNumbers.toSet()
-            val actualBonus = actual.bonusNumbers.toSet()
+            val hasBonus = actual.isBonusCompatibleWithCurrentFormat()
+            val actualBonus = if (hasBonus) actual.bonusNumbers.toSet() else emptySet()
 
             // Precompute scores strictly from history [0..t-1]
             val freqMain = computeFrequencyScores(history, lotteryType.mainMax, isBonus = false)
@@ -83,7 +90,9 @@ object WalkForwardBacktester {
                 randBonusSum += rBonus.count { it in actualBonus }
             }
             modelHitsMain[ModelKind.RANDOM]!!.add(randMainSum / mcTrials)
-            modelHitsBonus[ModelKind.RANDOM]!!.add(randBonusSum / mcTrials)
+            if (hasBonus) {
+                modelHitsBonus[ModelKind.RANDOM]!!.add(randBonusSum / mcTrials)
+            }
 
             // 2-6. Statistical models
             val selections = mapOf(
@@ -97,20 +106,23 @@ object WalkForwardBacktester {
             selections.forEach { (kind, pair) ->
                 val (mPick, bPick) = pair
                 modelHitsMain[kind]!!.add(mPick.count { it in actualMain }.toDouble())
-                modelHitsBonus[kind]!!.add(bPick.count { it in actualBonus }.toDouble())
+                if (hasBonus) {
+                    modelHitsBonus[kind]!!.add(bPick.count { it in actualBonus }.toDouble())
+                }
             }
         }
 
         val expectedRandomMain = lotteryType.expectedMainHitsRandom
         val expectedRandomBonus = lotteryType.expectedBonusHitsRandom
+        val bonusEvaluatedCount = modelHitsBonus[ModelKind.RANDOM]?.size ?: 0
 
         val metrics = ModelKind.entries.map { kind ->
             val mainList = modelHitsMain[kind]!!
             val bonusList = modelHitsBonus[kind]!!
             val avgMain = mainList.average()
-            val avgBonus = bonusList.average()
+            val avgBonus = if (bonusList.isNotEmpty()) bonusList.average() else 0.0
             val deltaMain = avgMain - expectedRandomMain
-            val deltaBonus = avgBonus - expectedRandomBonus
+            val deltaBonus = if (bonusList.isNotEmpty()) avgBonus - expectedRandomBonus else 0.0
             val hitTwoPlus = mainList.count { it >= 2.0 }.toDouble() / evaluatedCount.toDouble()
 
             // Hypergeometric variance for a single random draw:
@@ -154,7 +166,12 @@ object WalkForwardBacktester {
             .maxByOrNull { it.avgMainHits } ?: metrics.first()
 
         val hasProvenAdvantage = bestNonRandom.isStatisticallyBetter
-        val summaryStatement = if (hasProvenAdvantage) {
+        val bonusSuffix = if (bonusEvaluatedCount == 0) {
+            " (Hinweis: ${lotteryType.bonusPluralLabel} fehlen im ausgewerteten Archivzeitraum.)"
+        } else {
+            ""
+        }
+        val summaryStatement = (if (hasProvenAdvantage) {
             "Im Walk-Forward-Test ($evaluatedCount Ziehungen) erreichte ${bestNonRandom.kind.displayName} " +
                 "Ø ${fmt(bestNonRandom.avgMainHits)} Haupttreffer (Δ ${signedFmt(bestNonRandom.deltaMainVsRandom)}, p=${fmtP(bestNonRandom.pValueVsRandom)}). " +
                 "Hinweis: Auch ein historisch signifikanter Wert garantiert keinen künftigen Gewinn (Stichprobenrisiko)."
@@ -162,7 +179,7 @@ object WalkForwardBacktester {
             "Über $evaluatedCount Out-of-Sample-Ziehungen wurde keine statistisch signifikante Überlegenheit " +
                 "gegenüber der Zufallsbasis (Ø ${fmt(expectedRandomMain)} Haupttreffer) nachgewiesen. " +
                 "Bestes Modell im Test: ${bestNonRandom.kind.displayName} (Ø ${fmt(bestNonRandom.avgMainHits)}, p=${fmtP(bestNonRandom.pValueVsRandom)})."
-        }
+        }) + bonusSuffix
 
         return BacktestReport(
             lotteryType = lotteryType,
@@ -186,12 +203,19 @@ object WalkForwardBacktester {
         rawDraws: List<DrawRecord>,
         backtest: BacktestReport?,
     ): List<SuggestedTicket> {
-        val history = rawDraws
-            .filter { it.lotteryType == lotteryType && it.isFormatValid() }
+        val currentEra = rawDraws
+            .filter { it.lotteryType == lotteryType && it.isCurrentFormatEra() }
             .sortedBy { it.drawDate }
-            .takeLast(100)
+        val history = (if (currentEra.isNotEmpty()) {
+            currentEra
+        } else {
+            rawDraws
+                .filter { it.lotteryType == lotteryType && it.isMainFormatValid() }
+                .sortedBy { it.drawDate }
+        }).takeLast(100)
 
         if (history.isEmpty()) return emptyList()
+        val hasBonusHistory = history.any { it.isBonusCompatibleWithCurrentFormat() }
 
         val freqMain = computeFrequencyScores(history, lotteryType.mainMax, isBonus = false)
         val shortHistory = history.takeLast(minOf(20, history.size))
@@ -289,12 +313,18 @@ object WalkForwardBacktester {
             val sumVal = bestMain.sum()
             val pairScore = computeComboPairScore(bestMain, pairMatrix, history.size)
 
+            val rationaleText = if (!hasBonusHistory) {
+                "${recipe.label} (${lotteryType.bonusLabel} 1–${lotteryType.bonusMax} gleichverteilt, da im Archiv keine vorliegt.)"
+            } else {
+                recipe.label
+            }
+
             SuggestedTicket(
                 index = idx + 1,
                 mainNumbers = bestMain,
                 bonusNumbers = bestBonus,
                 modelKind = recipe.model,
-                rationale = recipe.label,
+                rationale = rationaleText,
                 evenOddLabel = "${evens}G / ${odds}U",
                 lowHighLabel = "${lows}T / ${highs}H",
                 sumValue = sumVal,
@@ -306,7 +336,11 @@ object WalkForwardBacktester {
     private fun computeFrequencyScores(draws: List<DrawRecord>, maxNum: Int, isBonus: Boolean): DoubleArray {
         val counts = DoubleArray(maxNum + 1)
         draws.forEach { d ->
-            val list = if (isBonus) d.bonusNumbers else d.mainNumbers
+            val list = if (isBonus) {
+                if (d.isBonusCompatibleWithCurrentFormat()) d.bonusNumbers else emptyList()
+            } else {
+                d.mainNumbers
+            }
             list.forEach { n ->
                 if (n in 1..maxNum) counts[n] += 1.0
             }

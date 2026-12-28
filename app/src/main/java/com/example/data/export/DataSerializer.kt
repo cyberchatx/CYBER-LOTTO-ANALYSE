@@ -17,6 +17,9 @@ data class ImportResult(
     val validDraws: List<DrawRecord>,
     val rejectedLines: Int,
     val summary: String,
+    val metadataRejectedCount: Int = 0,
+    val sourceUrl: String? = null,
+    val datasetName: String? = null,
 )
 
 object DataSerializer {
@@ -181,6 +184,7 @@ object DataSerializer {
         rawText: String,
         defaultLottery: LotteryType,
         sourceName: String = "Benutzerimport (verifiziert)",
+        allowHistorical: Boolean = false,
     ): ImportResult {
         val trimmed = rawText.trim()
         if (trimmed.isEmpty()) {
@@ -189,11 +193,22 @@ object DataSerializer {
         val now = System.currentTimeMillis()
         val accepted = mutableListOf<DrawRecord>()
         var rejected = 0
+        var metadataRejected = 0
+        var rootSourceUrl: String? = null
+        var rootDatasetName: String? = null
 
         if (trimmed.startsWith("{") || trimmed.startsWith("[")) {
+            var rootLottery = defaultLottery
             val array = runCatching {
                 if (trimmed.startsWith("{")) {
                     val obj = JSONObject(trimmed)
+                    val ds = obj.optString("dataset").takeIf { it.isNotBlank() }
+                    if (ds != null) {
+                        rootDatasetName = ds
+                        rootLottery = parseLotteryType(ds, defaultLottery)
+                    }
+                    rootSourceUrl = obj.optString("source").takeIf { it.isNotBlank() }
+                    metadataRejected = obj.optJSONObject("validation")?.optInt("rejected_records", 0) ?: 0
                     obj.optJSONArray("draws") ?: JSONArray().apply { put(obj) }
                 } else {
                     JSONArray(trimmed)
@@ -206,11 +221,15 @@ object DataSerializer {
                     rejected++
                     continue
                 }
-                val typeStr = obj.optString("lotteryType", defaultLottery.name)
-                val type = LotteryType.entries.firstOrNull { it.name.equals(typeStr, ignoreCase = true) } ?: defaultLottery
+                val typeStr = obj.optString("lotteryType", rootLottery.name)
+                val type = parseLotteryType(typeStr, rootLottery)
                 val date = normalizeDate(obj.optString("drawDate").ifBlank { obj.optString("date") })
-                val mainArr = obj.optJSONArray("mainNumbers") ?: obj.optJSONArray("numbers")
-                val bonusArr = obj.optJSONArray("bonusNumbers") ?: obj.optJSONArray("stars")
+                val mainArr = obj.optJSONArray("mainNumbers")
+                    ?: obj.optJSONArray("main_numbers")
+                    ?: obj.optJSONArray("numbers")
+                val bonusArr = obj.optJSONArray("bonusNumbers")
+                    ?: obj.optJSONArray("lucky_stars")
+                    ?: obj.optJSONArray("stars")
                 val main = if (mainArr != null) {
                     (0 until mainArr.length()).mapNotNull { mainArr.optString(it).toIntOrNull() }
                 } else {
@@ -218,8 +237,12 @@ object DataSerializer {
                 }
                 val bonus = when {
                     bonusArr != null -> (0 until bonusArr.length()).mapNotNull { bonusArr.optString(it).toIntOrNull() }
-                    obj.has("luckyNumber") -> listOfNotNull(obj.optInt("luckyNumber", -1).takeIf { it > 0 })
-                    obj.has("glueckszahl") -> listOfNotNull(obj.optInt("glueckszahl", -1).takeIf { it > 0 })
+                    obj.has("complementary_number") && !obj.isNull("complementary_number") -> {
+                        val c = obj.optInt("complementary_number", -1)
+                        if (c > 0) listOf(c) else emptyList()
+                    }
+                    obj.has("luckyNumber") && !obj.isNull("luckyNumber") -> listOfNotNull(obj.optInt("luckyNumber", -1).takeIf { it > 0 })
+                    obj.has("glueckszahl") && !obj.isNull("glueckszahl") -> listOfNotNull(obj.optInt("glueckszahl", -1).takeIf { it > 0 })
                     else -> emptyList()
                 }
                 if (date == null) {
@@ -233,11 +256,12 @@ object DataSerializer {
                     mainNumbers = main.sorted(),
                     bonusNumbers = bonus.sorted(),
                     sourceName = obj.optString("sourceName").ifBlank { sourceName },
-                    sourceUrl = obj.optString("sourceUrl").ifBlank { type.officialUrl },
+                    sourceUrl = obj.optString("sourceUrl").ifBlank { rootSourceUrl ?: type.officialUrl },
                     fetchedAtMillis = now,
                     verified = true,
                 )
-                if (rec.isFormatValid()) accepted.add(rec) else rejected++
+                val valid = if (allowHistorical) rec.isHistoricallyValid() else rec.isFormatValid()
+                if (valid) accepted.add(rec) else rejected++
             }
         } else {
             val lines = trimmed.lines().map { it.trim() }.filter { it.isNotEmpty() }
@@ -280,13 +304,30 @@ object DataSerializer {
                     fetchedAtMillis = now,
                     verified = true,
                 )
-                if (rec.isFormatValid()) accepted.add(rec) else rejected++
+                val valid = if (allowHistorical) rec.isHistoricallyValid() else rec.isFormatValid()
+                if (valid) accepted.add(rec) else rejected++
             }
         }
 
         val deduped = accepted.distinctBy { "${it.lotteryType.name}_${it.drawDate}" }
         val summary = "${deduped.size} Ziehungen gültig importiert" + if (rejected > 0) " ($rejected abgelehnt)." else "."
-        return ImportResult(deduped, rejected, summary)
+        return ImportResult(
+            validDraws = deduped,
+            rejectedLines = rejected,
+            summary = summary,
+            metadataRejectedCount = metadataRejected,
+            sourceUrl = rootSourceUrl,
+            datasetName = rootDatasetName,
+        )
+    }
+
+    private fun parseLotteryType(raw: String, fallback: LotteryType): LotteryType {
+        val norm = raw.trim().uppercase(Locale.US)
+        return when (norm) {
+            "SWISS_LOTTO", "SWISSLOTTO", "SWISS LOTTO" -> LotteryType.SWISS_LOTTO
+            "EUROMILLIONS", "EURO_MILLIONS", "EURO MILLIONS" -> LotteryType.EUROMILLIONS
+            else -> LotteryType.entries.firstOrNull { it.name.equals(raw, ignoreCase = true) } ?: fallback
+        }
     }
 
     private fun normalizeDate(raw: String): String? {

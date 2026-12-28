@@ -15,6 +15,9 @@ interface LottoDao {
     @Query("SELECT * FROM draws WHERE lotteryType = :lotteryType ORDER BY drawDate DESC")
     suspend fun getDrawsForLottery(lotteryType: String): List<DrawEntity>
 
+    @Query("SELECT COUNT(*) FROM draws WHERE lotteryType = :lotteryType")
+    suspend fun countDrawsForLottery(lotteryType: String): Int
+
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsertDraws(draws: List<DrawEntity>)
 

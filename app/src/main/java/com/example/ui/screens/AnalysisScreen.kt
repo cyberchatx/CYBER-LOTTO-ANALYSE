@@ -205,41 +205,50 @@ fun AnalysisScreen(
 
         // Separate Bonus Analysis (Stars / Glückszahl)
         item {
-            TelemetryCard {
+            TelemetryCard(borderColor = if (!stats.bonusDataAvailable) WarnAmber.copy(alpha = 0.45f) else BorderSlate) {
                 Text("Zusatznummern-Analyse (${lottery.bonusPluralLabel} 1–${lottery.bonusMax})", style = MaterialTheme.typography.titleMedium, color = TextPrimary)
-                Text(
-                    "Chi²=${String.format(Locale.GERMAN, "%.2f", stats.bonusChiSquare)} · p=${if (stats.bonusUniformPValue < 0.001) "<0,001" else String.format(Locale.GERMAN, "%.3f", stats.bonusUniformPValue)}",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = TextSecondary,
-                )
-                Spacer(modifier = Modifier.height(12.dp))
-                FrequencyDistributionChart(
-                    stats = stats.bonusStats,
-                    accentColor = if (lottery == LotteryType.EUROMILLIONS) StarGold else AlpineMint,
-                )
-                Spacer(modifier = Modifier.height(12.dp))
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                ) {
-                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        Text("Häufigste", style = MaterialTheme.typography.labelSmall, color = TextMuted)
-                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            stats.hottestBonus.take(3).forEach { b ->
-                                Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                                    LottoBall(b.number, bonusBallStyle, 32.dp)
-                                    Text("${b.count}×", style = MaterialTheme.typography.labelSmall, color = TextSecondary)
+                if (!stats.bonusDataAvailable) {
+                    Spacer(modifier = Modifier.height(8.dp))
+                    Text(
+                        text = "Im übergebenen Archivzeitraum sind keine ${lottery.bonusPluralLabel} (1–${lottery.bonusMax}) enthalten. Es werden keine fehlenden Zahlen erfunden.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = WarnAmber,
+                    )
+                } else {
+                    Text(
+                        "Basis: ${stats.bonusDrawCount} Ziehungen · Chi²=${String.format(Locale.GERMAN, "%.2f", stats.bonusChiSquare)} · p=${if (stats.bonusUniformPValue < 0.001) "<0,001" else String.format(Locale.GERMAN, "%.3f", stats.bonusUniformPValue)}",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = TextSecondary,
+                    )
+                    Spacer(modifier = Modifier.height(12.dp))
+                    FrequencyDistributionChart(
+                        stats = stats.bonusStats,
+                        accentColor = if (lottery == LotteryType.EUROMILLIONS) StarGold else AlpineMint,
+                    )
+                    Spacer(modifier = Modifier.height(12.dp))
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                    ) {
+                        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Text("Häufigste", style = MaterialTheme.typography.labelSmall, color = TextMuted)
+                            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                stats.hottestBonus.take(3).forEach { b ->
+                                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                        LottoBall(b.number, bonusBallStyle, 32.dp)
+                                        Text("${b.count}×", style = MaterialTheme.typography.labelSmall, color = TextSecondary)
+                                    }
                                 }
                             }
                         }
-                    }
-                    Column(verticalArrangement = Arrangement.spacedBy(6.dp), horizontalAlignment = Alignment.End) {
-                        Text("Seltenste", style = MaterialTheme.typography.labelSmall, color = TextMuted)
-                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            stats.coldestBonus.take(3).forEach { b ->
-                                Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                                    LottoBall(b.number, BallStyle.MUTED_COLD, 32.dp)
-                                    Text("${b.count}×", style = MaterialTheme.typography.labelSmall, color = TextMuted)
+                        Column(verticalArrangement = Arrangement.spacedBy(6.dp), horizontalAlignment = Alignment.End) {
+                            Text("Seltenste", style = MaterialTheme.typography.labelSmall, color = TextMuted)
+                            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                stats.coldestBonus.take(3).forEach { b ->
+                                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                        LottoBall(b.number, BallStyle.MUTED_COLD, 32.dp)
+                                        Text("${b.count}×", style = MaterialTheme.typography.labelSmall, color = TextMuted)
+                                    }
                                 }
                             }
                         }

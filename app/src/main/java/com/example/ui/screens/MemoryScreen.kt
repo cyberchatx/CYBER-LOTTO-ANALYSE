@@ -80,6 +80,9 @@ fun MemoryScreen(
 ) {
     var selectedSection by remember { mutableIntStateOf(0) }
     val sections = listOf("Ziehungen", "Tipp-Historie", "Modelle", "Lernlog")
+    val displayedDraws = remember(state.allDraws) {
+        state.allDraws.sortedByDescending { it.drawDate }.take(250)
+    }
 
     LazyColumn(
         modifier = modifier.fillMaxSize(),
@@ -166,7 +169,17 @@ fun MemoryScreen(
                 if (state.allDraws.isEmpty()) {
                     item { EmptyMemoryCard("Keine historischen Ziehungen gespeichert.") }
                 } else {
-                    items(state.allDraws.sortedByDescending { it.drawDate }, key = { it.id }) { draw ->
+                    if (state.allDraws.size > displayedDraws.size) {
+                        item {
+                            Text(
+                                text = "Anzeige: Neueste ${displayedDraws.size} von ${state.allDraws.size} gespeicherten Ziehungen (JSON/CSV-Export enthält alle).",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = TextMuted,
+                                modifier = Modifier.padding(horizontal = 4.dp),
+                            )
+                        }
+                    }
+                    items(displayedDraws, key = { it.id }) { draw ->
                         TelemetryCard {
                             Row(
                                 modifier = Modifier.fillMaxWidth(),

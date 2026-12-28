@@ -1,5 +1,6 @@
 package com.example.data.repository
 
+import android.content.Context
 import com.example.data.export.DataSerializer
 import com.example.data.export.ImportResult
 import com.example.data.local.DrawEntity
@@ -18,8 +19,10 @@ import com.example.domain.model.SuggestedTicket
 import com.example.domain.model.SuggestionBatch
 import com.example.domain.model.SuggestionStatus
 import com.example.domain.stats.WalkForwardBacktester
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.withContext
 import java.util.Locale
 import java.util.UUID
 
@@ -95,8 +98,69 @@ class LottoRepository(
         return Result.success(Unit)
     }
 
+    /**
+     * Loads the user-supplied historical JSON archives bundled in app/src/main/assets/
+     * once per lottery when the Room table for that lottery is still empty.
+     * Never overwrites newer live-fetched or manually entered draws.
+     */
+    suspend fun seedBundledAssetsIfNeeded(context: Context): Map<LotteryType, ImportResult> =
+        withContext(Dispatchers.IO) {
+            val seeded = mutableMapOf<LotteryType, ImportResult>()
+            val assetSpecs = listOf(
+                Triple(
+                    LotteryType.EUROMILLIONS,
+                    "euromillions_history.json",
+                    "Benutzerarchiv EuroMillions (multipasko.co.uk)",
+                ),
+                Triple(
+                    LotteryType.SWISS_LOTTO,
+                    "swisslotto_history.json",
+                    "Benutzerarchiv Swiss Lotto (FHNW GitLab)",
+                ),
+            )
+            assetSpecs.forEach { (type, assetFile, sourceLabel) ->
+                if (dao.countDrawsForLottery(type.name) > 0) return@forEach
+                val rawJson = runCatching {
+                    context.assets.open(assetFile).bufferedReader(Charsets.UTF_8).use { it.readText() }
+                }.getOrNull() ?: return@forEach
+
+                val result = DataSerializer.importDraws(
+                    rawText = rawJson,
+                    defaultLottery = type,
+                    sourceName = sourceLabel,
+                    allowHistorical = true,
+                )
+                if (result.validDraws.isNotEmpty()) {
+                    dao.upsertDraws(result.validDraws.map { it.toEntity() })
+                    val earliest = result.validDraws.minOfOrNull { it.drawDate } ?: "–"
+                    val latest = result.validDraws.maxOfOrNull { it.drawDate } ?: "–"
+                    val rejectedNote = if (result.metadataRejectedCount > 0) {
+                        " · ${result.metadataRejectedCount} abgelehnte Quellzeilen laut Metadaten."
+                    } else {
+                        ""
+                    }
+                    val eraNote = when (type) {
+                        LotteryType.EUROMILLIONS -> " Sterne 1–9 (bis 2011), 1–11 (bis 2016), 1–12 (ab 2016-09-27)."
+                        LotteryType.SWISS_LOTTO -> " Historische Bereiche 1–40/42/45; ab 2013-01-12 fehlen Glückszahlen (1–6) im Archiv."
+                    }
+                    dao.insertLearningLog(
+                        LearningLogEntity(
+                            id = UUID.randomUUID().toString(),
+                            lotteryType = type.name,
+                            category = "ARCHIV",
+                            title = "${result.validDraws.size} Archiv-Ziehungen geladen ($earliest – $latest)",
+                            detail = "Quelle: ${result.sourceUrl ?: sourceLabel}.$rejectedNote$eraNote",
+                            createdAtMillis = System.currentTimeMillis(),
+                        )
+                    )
+                    seeded[type] = result
+                }
+            }
+            seeded
+        }
+
     suspend fun importFromText(rawText: String, defaultLottery: LotteryType): ImportResult {
-        val result = DataSerializer.importDraws(rawText, defaultLottery)
+        val result = DataSerializer.importDraws(rawText, defaultLottery, allowHistorical = true)
         if (result.validDraws.isNotEmpty()) {
             dao.upsertDraws(result.validDraws.map { it.toEntity() })
             dao.insertLearningLog(
@@ -221,9 +285,14 @@ class LottoRepository(
         val deltaMain = avgMain - expMain
         val deltaBonus = avgBonus - expBonus
 
+        val bonusNote = if (draw.isBonusCompatibleWithCurrentFormat()) {
+            String.format(Locale.GERMAN, " · Ø %.2f %s (Δ %+.2f)", avgBonus, batch.lotteryType.bonusLabel, deltaBonus)
+        } else {
+            " · keine ${batch.lotteryType.bonusLabel} in Ziehung vorhanden"
+        }
         val calibrationNote = String.format(
             Locale.GERMAN,
-            "Beste Kombi: %d Haupt / %d %s · Ø %.2f Haupt (Δ %+.2f ggü. Zufall %.2f) · Ø %.2f %s (Δ %+.2f). " +
+            "Beste Kombi: %d Haupt / %d %s · Ø %.2f Haupt (Δ %+.2f ggü. Zufall %.2f)%s. " +
                 "Einzelziehung nicht aussagekräftig — in Walk-Forward-Historie protokollieren.",
             bestMain,
             bestBonus,
@@ -231,9 +300,7 @@ class LottoRepository(
             avgMain,
             deltaMain,
             expMain,
-            avgBonus,
-            batch.lotteryType.bonusLabel,
-            deltaBonus,
+            bonusNote,
         )
 
         return batch.copy(

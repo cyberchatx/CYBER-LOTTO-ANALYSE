@@ -30,6 +30,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -112,6 +113,7 @@ private data class LocalUiControls(
 class CyberLottoViewModel(
     private val repository: LottoRepository,
     private val briefingProvider: IntelligenceBriefingProvider = LocalStatisticalBriefingProvider(),
+    private val appContext: Context? = null,
 ) : ViewModel() {
 
     private val controls = MutableStateFlow(LocalUiControls())
@@ -150,7 +152,7 @@ class CyberLottoViewModel(
         }
 
         val activeDraws = draws
-            .filter { it.lotteryType == ctrl.activeLottery && it.isFormatValid() }
+            .filter { it.lotteryType == ctrl.activeLottery && it.isMainFormatValid() }
             .sortedByDescending { it.drawDate }
 
         CyberLottoUiState(
@@ -174,15 +176,48 @@ class CyberLottoViewModel(
             showManualDrawDialog = ctrl.showManualDrawDialog,
             showImportDialog = ctrl.showImportDialog,
         )
-    }.stateIn(
+    }.flowOn(Dispatchers.Default).stateIn(
         scope = viewModelScope,
         started = SharingStarted.WhileSubscribed(5000L),
         initialValue = CyberLottoUiState(),
     )
 
     init {
-        // Compute initial backtests & trigger live research on startup as specified in Section 10
         viewModelScope.launch {
+            val seeded = if (appContext != null) {
+                repository.seedBundledAssetsIfNeeded(appContext)
+            } else {
+                emptyMap()
+            }
+            if (seeded.isNotEmpty()) {
+                val emCount = seeded[LotteryType.EUROMILLIONS]?.validDraws?.size ?: 0
+                val slCount = seeded[LotteryType.SWISS_LOTTO]?.validDraws?.size ?: 0
+                val summary = buildString {
+                    append("Archivdaten geladen: ")
+                    if (emCount > 0) append("EuroMillions $emCount")
+                    if (emCount > 0 && slCount > 0) append(" · ")
+                    if (slCount > 0) append("Swiss Lotto $slCount")
+                }
+                controls.update { prev ->
+                    val updatedMeta = prev.researchMetaByLottery.toMutableMap()
+                    seeded.forEach { (type, res) ->
+                        updatedMeta[type] = ResearchMeta(
+                            lastTimestampMillis = System.currentTimeMillis(),
+                            sourceSummary = when (type) {
+                                LotteryType.EUROMILLIONS -> "Benutzerarchiv (multipasko.co.uk)"
+                                LotteryType.SWISS_LOTTO -> "Benutzerarchiv (FHNW GitLab)"
+                            },
+                            lastMessage = res.summary,
+                            lastSucceeded = true,
+                        )
+                    }
+                    prev.copy(
+                        researchMetaByLottery = updatedMeta,
+                        statusBannerMessage = summary,
+                        statusIsError = false,
+                    )
+                }
+            }
             repository.allDraws.collect { draws ->
                 if (!initialResearchTriggered) {
                     initialResearchTriggered = true
@@ -575,7 +610,7 @@ class CyberLottoViewModel(
                 override fun <T : ViewModel> create(modelClass: Class<T>): T {
                     val db = CyberLottoDatabase.getInstance(application)
                     val repo = LottoRepository(db.lottoDao())
-                    return CyberLottoViewModel(repo) as T
+                    return CyberLottoViewModel(repo, appContext = application.applicationContext) as T
                 }
             }
     }

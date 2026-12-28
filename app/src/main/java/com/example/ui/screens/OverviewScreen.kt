@@ -236,11 +236,11 @@ fun OverviewScreen(
                 }
                 Spacer(modifier = Modifier.height(8.dp))
                 Text(
-                    text = "Letzte Prüfung: ${formatTimestamp(quality.lastResearchMillis)} · Zeitraum: ${quality.earliestDate ?: "–"} bis ${quality.latestDate ?: "–"}",
+                    text = "Archiv: ${quality.archiveCount} Ziehungen · Letzte Prüfung: ${formatTimestamp(quality.lastResearchMillis)} · Zeitraum: ${quality.earliestDate ?: "–"} bis ${quality.latestDate ?: "–"}",
                     style = MaterialTheme.typography.labelSmall,
                     color = TextMuted,
                 )
-                quality.issues.take(2).forEach { issue ->
+                quality.issues.take(3).forEach { issue ->
                     Spacer(modifier = Modifier.height(6.dp))
                     Row(
                         horizontalArrangement = Arrangement.spacedBy(6.dp),

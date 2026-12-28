@@ -111,7 +111,50 @@ data class DrawRecord(
         if (bonusNumbers.distinct().size != lotteryType.bonusCount) return false
         if (mainNumbers.any { it !in 1..lotteryType.mainMax }) return false
         if (bonusNumbers.any { it !in 1..lotteryType.bonusMax }) return false
-        return Regex("""^\d{4}-\d{2}-\d{2}$""").matches(drawDate)
+        return ISO_DATE_REGEX.matches(drawDate)
+    }
+
+    fun isMainFormatValid(): Boolean {
+        if (mainNumbers.size != lotteryType.mainCount) return false
+        if (mainNumbers.distinct().size != lotteryType.mainCount) return false
+        if (mainNumbers.any { it !in 1..lotteryType.mainMax }) return false
+        return ISO_DATE_REGEX.matches(drawDate)
+    }
+
+    fun isBonusCompatibleWithCurrentFormat(): Boolean {
+        if (bonusNumbers.size != lotteryType.bonusCount) return false
+        if (bonusNumbers.distinct().size != lotteryType.bonusCount) return false
+        return bonusNumbers.all { it in 1..lotteryType.bonusMax }
+    }
+
+    fun isHistoricallyValid(): Boolean {
+        if (!ISO_DATE_REGEX.matches(drawDate)) return false
+        if (mainNumbers.size != lotteryType.mainCount) return false
+        if (mainNumbers.distinct().size != lotteryType.mainCount) return false
+        return when (lotteryType) {
+            LotteryType.EUROMILLIONS -> {
+                mainNumbers.all { it in 1..50 } &&
+                    bonusNumbers.size == 2 &&
+                    bonusNumbers.distinct().size == 2 &&
+                    bonusNumbers.all { it in 1..12 }
+            }
+            LotteryType.SWISS_LOTTO -> {
+                // Historical Swiss Lotto used 1..40 (1970-1979), 1..42 (1979-1985, 2013+), 1..45 (1986-2013)
+                // and complementary numbers were omitted from 2013-01-12 onwards in the provided archive.
+                mainNumbers.all { it in 1..45 } &&
+                    bonusNumbers.size <= 1 &&
+                    bonusNumbers.all { it in 1..45 }
+            }
+        }
+    }
+
+    fun isCurrentFormatEra(): Boolean = when (lotteryType) {
+        LotteryType.EUROMILLIONS -> drawDate >= "2016-09-27" && isFormatValid()
+        LotteryType.SWISS_LOTTO -> drawDate >= "2013-01-12" && isMainFormatValid()
+    }
+
+    companion object {
+        private val ISO_DATE_REGEX = Regex("""^\d{4}-\d{2}-\d{2}$""")
     }
 }
 
@@ -136,6 +179,9 @@ data class DataQualityReport(
     val lastResearchMillis: Long?,
     val sourceSummary: String,
     val issues: List<ValidationIssue>,
+    val archiveCount: Int = verifiedCount,
+    val historicalFormatCount: Int = 0,
+    val missingBonusCount: Int = 0,
 ) {
     val completenessRatio: Float
         get() = (verifiedCount.toFloat() / targetCount.toFloat()).coerceIn(0f, 1f)
@@ -204,6 +250,8 @@ data class StatisticalReport(
     val bonusChiSquareDf: Int,
     val bonusUniformPValue: Double,
     val anomalies: List<String>,
+    val bonusDrawCount: Int = drawCount,
+    val bonusDataAvailable: Boolean = true,
 )
 
 data class ModelMetric(

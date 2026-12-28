@@ -105,4 +105,89 @@ class LottoEngineUnitTest {
         assertEquals(0, badImport.validDraws.size)
         assertEquals(1, badImport.rejectedLines)
     }
+
+    @Test
+    fun bundledHistoricalDatasetsImportAnalyzeAndBacktestCleanly() {
+        val emFile = java.io.File("src/main/assets/euromillions_history.json")
+        val slFile = java.io.File("src/main/assets/swisslotto_history.json")
+        assertTrue("Missing euromillions_history.json", emFile.exists())
+        assertTrue("Missing swisslotto_history.json", slFile.exists())
+
+        val emImport = DataSerializer.importDraws(
+            rawText = emFile.readText(Charsets.UTF_8),
+            defaultLottery = LotteryType.EUROMILLIONS,
+            sourceName = "EuroMillions Testarchiv",
+            allowHistorical = true,
+        )
+        assertEquals(2010, emImport.validDraws.size)
+        assertEquals(0, emImport.rejectedLines)
+
+        val emQuality = StatisticalAnalyzer.auditDataQuality(
+            LotteryType.EUROMILLIONS,
+            emImport.validDraws,
+            System.currentTimeMillis(),
+            "Testarchiv",
+        )
+        assertEquals(2010, emQuality.archiveCount)
+        assertEquals(100, emQuality.verifiedCount)
+        assertEquals(0, emQuality.conflictCount)
+        assertEquals(0, emQuality.duplicateCount)
+
+        val emStats = StatisticalAnalyzer.analyze(LotteryType.EUROMILLIONS, emImport.validDraws)
+        assertNotNull(emStats)
+        assertEquals(100, emStats!!.drawCount)
+        assertTrue(emStats.bonusDataAvailable)
+        assertEquals(100, emStats.bonusDrawCount)
+
+        val emBt = WalkForwardBacktester.runBacktest(LotteryType.EUROMILLIONS, emImport.validDraws)
+        assertNotNull(emBt)
+        assertEquals(80, emBt!!.evaluatedDraws)
+
+        val emTickets = WalkForwardBacktester.generateFiveSuggestions(LotteryType.EUROMILLIONS, emImport.validDraws, emBt)
+        assertEquals(5, emTickets.size)
+        assertEquals(5, emTickets.map { it.mainNumbers.joinToString("-") }.toSet().size)
+
+        val slImport = DataSerializer.importDraws(
+            rawText = slFile.readText(Charsets.UTF_8),
+            defaultLottery = LotteryType.SWISS_LOTTO,
+            sourceName = "Swiss Lotto Testarchiv",
+            allowHistorical = true,
+        )
+        assertEquals(3321, slImport.validDraws.size)
+        assertEquals(0, slImport.rejectedLines)
+        assertEquals(9, slImport.metadataRejectedCount)
+
+        val slQuality = StatisticalAnalyzer.auditDataQuality(
+            LotteryType.SWISS_LOTTO,
+            slImport.validDraws,
+            System.currentTimeMillis(),
+            "Testarchiv",
+        )
+        assertEquals(3321, slQuality.archiveCount)
+        assertEquals(100, slQuality.verifiedCount)
+        assertEquals(0, slQuality.conflictCount)
+        assertEquals(0, slQuality.duplicateCount)
+
+        val slStats = StatisticalAnalyzer.analyze(LotteryType.SWISS_LOTTO, slImport.validDraws)
+        assertNotNull(slStats)
+        assertEquals(100, slStats!!.drawCount)
+        assertTrue("Swiss Lotto 2013-2016 archive should report missing bonus numbers honestly", !slStats.bonusDataAvailable)
+        assertEquals(0, slStats.bonusDrawCount)
+
+        val slBt = WalkForwardBacktester.runBacktest(LotteryType.SWISS_LOTTO, slImport.validDraws)
+        assertNotNull(slBt)
+        assertEquals(80, slBt!!.evaluatedDraws)
+        assertTrue(slBt.summaryStatement.contains("Glückszahlen fehlen"))
+
+        val slTickets = WalkForwardBacktester.generateFiveSuggestions(LotteryType.SWISS_LOTTO, slImport.validDraws, slBt)
+        assertEquals(5, slTickets.size)
+        assertEquals(5, slTickets.map { it.mainNumbers.joinToString("-") }.toSet().size)
+        slTickets.forEach { t ->
+            assertEquals(6, t.mainNumbers.size)
+            assertTrue(t.mainNumbers.all { it in 1..42 })
+            assertEquals(1, t.bonusNumbers.size)
+            assertTrue(t.bonusNumbers.all { it in 1..6 })
+            assertTrue(t.rationale.contains("gleichverteilt"))
+        }
+    }
 }

@@ -20,10 +20,16 @@ import kotlin.math.sqrt
 object StatisticalAnalyzer {
 
     fun analyze(lotteryType: LotteryType, rawDraws: List<DrawRecord>): StatisticalReport? {
-        val draws = rawDraws
-            .filter { it.lotteryType == lotteryType && it.isFormatValid() }
+        val currentEraDraws = rawDraws
+            .filter { it.lotteryType == lotteryType && it.isCurrentFormatEra() }
             .sortedByDescending { it.drawDate }
-            .take(100)
+        val draws = (if (currentEraDraws.isNotEmpty()) {
+            currentEraDraws
+        } else {
+            rawDraws
+                .filter { it.lotteryType == lotteryType && it.isMainFormatValid() }
+                .sortedByDescending { it.drawDate }
+        }).take(100)
 
         if (draws.isEmpty()) return null
 
@@ -74,11 +80,16 @@ object StatisticalAnalyzer {
                 }
             }
 
-            draw.bonusNumbers.forEach { b ->
-                bonusCounts[b]++
-                bonusPositions[b].add(idx)
+            if (draw.isBonusCompatibleWithCurrentFormat()) {
+                draw.bonusNumbers.forEach { b ->
+                    bonusCounts[b]++
+                    bonusPositions[b].add(idx)
+                }
             }
         }
+
+        val bonusDrawCount = draws.count { it.isBonusCompatibleWithCurrentFormat() }
+        val bonusDataAvailable = bonusDrawCount > 0
 
         // Carryovers between consecutive draws (draws sorted newest -> oldest)
         var carryoverTotal = 0
@@ -116,14 +127,22 @@ object StatisticalAnalyzer {
             )
         }
 
-        val expectedBonus = n.toDouble() * lotteryType.bonusCount.toDouble() / lotteryType.bonusMax.toDouble()
+        val expectedBonus = if (bonusDataAvailable) {
+            bonusDrawCount.toDouble() * lotteryType.bonusCount.toDouble() / lotteryType.bonusMax.toDouble()
+        } else {
+            0.0
+        }
         val pBonus = lotteryType.bonusCount.toDouble() / lotteryType.bonusMax.toDouble()
-        val sdBonus = sqrt(n.toDouble() * pBonus * (1.0 - pBonus)).coerceAtLeast(1e-6)
+        val sdBonus = if (bonusDataAvailable) {
+            sqrt(bonusDrawCount.toDouble() * pBonus * (1.0 - pBonus)).coerceAtLeast(1e-6)
+        } else {
+            1.0
+        }
 
         val bonusStats = (1..lotteryType.bonusMax).map { num ->
             val count = bonusCounts[num]
             val positions = bonusPositions[num]
-            val gap = positions.firstOrNull() ?: n
+            val gap = if (bonusDataAvailable) (positions.firstOrNull() ?: bonusDrawCount) else 0
             val avgGap = if (positions.size >= 2) {
                 positions.zipWithNext { a, b -> b - a }.average()
             } else {
@@ -133,10 +152,10 @@ object StatisticalAnalyzer {
                 number = num,
                 count = count,
                 expectedCount = expectedBonus,
-                relativeFrequency = count.toDouble() / n.toDouble(),
+                relativeFrequency = if (bonusDataAvailable) count.toDouble() / bonusDrawCount.toDouble() else 0.0,
                 currentGap = gap,
                 averageGap = avgGap,
-                zScore = (count.toDouble() - expectedBonus) / sdBonus,
+                zScore = if (bonusDataAvailable) (count.toDouble() - expectedBonus) / sdBonus else 0.0,
             )
         }
 
@@ -148,12 +167,16 @@ object StatisticalAnalyzer {
         val mainDf = lotteryType.mainMax - 1
         val mainP = upperGammaPValue(mainDf / 2.0, mainChiSq / 2.0)
 
-        val bonusChiSq = bonusStats.sumOf { stat ->
-            val diff = stat.count - stat.expectedCount
-            if (stat.expectedCount > 0.0) (diff * diff) / stat.expectedCount else 0.0
+        val bonusChiSq = if (bonusDataAvailable) {
+            bonusStats.sumOf { stat ->
+                val diff = stat.count - stat.expectedCount
+                if (stat.expectedCount > 0.0) (diff * diff) / stat.expectedCount else 0.0
+            }
+        } else {
+            0.0
         }
         val bonusDf = lotteryType.bonusMax - 1
-        val bonusP = upperGammaPValue(bonusDf / 2.0, bonusChiSq / 2.0)
+        val bonusP = if (bonusDataAvailable) upperGammaPValue(bonusDf / 2.0, bonusChiSq / 2.0) else 1.0
 
         // Expected pair co-occurrence count
         val pairProb = (lotteryType.mainCount.toDouble() / lotteryType.mainMax.toDouble()) *
@@ -214,7 +237,11 @@ object StatisticalAnalyzer {
                 "Ausreisser Zahl ${top.number}: ${top.count}× gezogen ($dir als Erwartungswert ${fmt(top.expectedCount)}, z=${fmt(top.zScore)})."
             )
         }
-        if (bonusP < 0.05) {
+        if (!bonusDataAvailable) {
+            anomalies.add(
+                "Hinweis ${lotteryType.bonusPluralLabel}: Im aktuellen Analysefenster fehlen ${lotteryType.bonusPluralLabel} (1–${lotteryType.bonusMax}) im importierten Archiv. Es werden keine Werte erfunden."
+            )
+        } else if (bonusP < 0.05) {
             anomalies.add(
                 "Chi²-Test ${lotteryType.bonusPluralLabel} auffällig (χ²=${fmt(bonusChiSq)}, p=${fmtP(bonusP)})."
             )
@@ -257,6 +284,8 @@ object StatisticalAnalyzer {
             bonusChiSquareDf = bonusDf,
             bonusUniformPValue = bonusP,
             anomalies = anomalies,
+            bonusDrawCount = bonusDrawCount,
+            bonusDataAvailable = bonusDataAvailable,
         )
     }
 
@@ -267,8 +296,10 @@ object StatisticalAnalyzer {
         sourceSummary: String,
     ): DataQualityReport {
         val scoped = allRecords.filter { it.lotteryType == lotteryType }
-        val invalid = scoped.filter { !it.isFormatValid() }
-        val valid = scoped.filter { it.isFormatValid() }
+        val invalid = scoped.filter { !it.isHistoricallyValid() }
+        val valid = scoped.filter { it.isHistoricallyValid() }
+        val historicalFormatCount = valid.count { !it.isCurrentFormatEra() }
+        val missingBonusCount = valid.count { !it.isBonusCompatibleWithCurrentFormat() }
 
         val byDate = valid.groupBy { it.drawDate }
         var duplicates = 0
@@ -351,7 +382,35 @@ object StatisticalAnalyzer {
             )
         }
 
-        val verifiedCount = uniqueDates.size.coerceAtMost(100)
+        val uniqueMainCompatible = valid.filter { it.isMainFormatValid() }.map { it.drawDate }.distinct().size
+        val verifiedCount = uniqueMainCompatible.coerceAtMost(100)
+        val archiveCount = uniqueDates.size
+
+        if (historicalFormatCount > 0) {
+            val eraDetail = when (lotteryType) {
+                LotteryType.EUROMILLIONS -> "Historische Stern-Pools (1–9 bis 2011, 1–11 bis 2016) im Archiv gespeichert; Analyse nutzt das aktuelle 5/50+2/12-Format."
+                LotteryType.SWISS_LOTTO -> "Historische Bereiche (1–40 / 1–42 / 1–45) im Archiv erhalten; Analyse & Tipps nutzen das aktuelle 6/42-Format ab 2013."
+            }
+            issues.add(
+                ValidationIssue(
+                    severity = IssueSeverity.INFO,
+                    title = "$historicalFormatCount Ziehungen aus früheren Regelzeiträumen",
+                    detail = eraDetail,
+                )
+            )
+        }
+        if (lotteryType == LotteryType.SWISS_LOTTO) {
+            val modernMissingBonus = valid.count { it.drawDate >= "2013-01-12" && !it.isBonusCompatibleWithCurrentFormat() }
+            if (modernMissingBonus > 0) {
+                issues.add(
+                    ValidationIssue(
+                        severity = IssueSeverity.WARNING,
+                        title = "Glückszahlen fehlen in $modernMissingBonus Ziehungen ab 2013",
+                        detail = "Im übergebenen Archiv sind ab 2013-01-12 keine Glückszahlen (1–6) enthalten. Sie werden nicht erfunden.",
+                    )
+                )
+            }
+        }
         if (verifiedCount in 1..99) {
             issues.add(
                 ValidationIssue(
@@ -383,6 +442,9 @@ object StatisticalAnalyzer {
             lastResearchMillis = lastResearchMillis,
             sourceSummary = sourceSummary,
             issues = issues,
+            archiveCount = archiveCount,
+            historicalFormatCount = historicalFormatCount,
+            missingBonusCount = missingBonusCount,
         )
     }
 
