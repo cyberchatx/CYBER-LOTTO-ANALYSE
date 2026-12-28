@@ -1,0 +1,408 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Cyber Lotto Analyse – APK Download</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;700&family=Space+Grotesk:wght@600;700&display=swap" rel="stylesheet" />
+  <style>
+    :root {
+      --bg: #070B12;
+      --surface: #0E1522;
+      --card: #141D2E;
+      --border: #24324B;
+      --blue: #3B82F6;
+      --blue-bright: #60A5FA;
+      --gold: #F5B731;
+      --crimson: #EF4444;
+      --mint: #10B981;
+      --amber: #F59E0B;
+      --text: #EAF0F7;
+      --muted: #94A3B8;
+      --dim: #64748B;
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+
+    body {
+      font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
+      background:
+        radial-gradient(ellipse 80% 50% at 20% -10%, rgba(59,130,246,0.18), transparent 60%),
+        radial-gradient(ellipse 60% 40% at 85% 5%, rgba(239,68,68,0.12), transparent 55%),
+        var(--bg);
+      color: var(--text);
+      line-height: 1.55;
+      min-height: 100vh;
+    }
+
+    .container {
+      max-width: 920px;
+      margin: 0 auto;
+      padding: 40px 20px 64px;
+    }
+
+    .badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      padding: 6px 12px;
+      border-radius: 999px;
+      background: rgba(59,130,246,0.14);
+      border: 1px solid rgba(59,130,246,0.45);
+      color: var(--blue-bright);
+      font-family: 'JetBrains Mono', monospace;
+      font-size: 11px;
+      letter-spacing: 0.06em;
+      text-transform: uppercase;
+      margin-bottom: 18px;
+    }
+
+    .dot {
+      width: 7px;
+      height: 7px;
+      border-radius: 50%;
+      background: var(--mint);
+      box-shadow: 0 0 10px var(--mint);
+    }
+
+    h1 {
+      font-family: 'Space Grotesk', sans-serif;
+      font-size: clamp(2rem, 5vw, 3.2rem);
+      line-height: 1.08;
+      letter-spacing: -0.03em;
+      margin-bottom: 14px;
+    }
+
+    .subtitle {
+      color: var(--muted);
+      font-size: 1.05rem;
+      max-width: 680px;
+      margin-bottom: 28px;
+    }
+
+    .hero-card {
+      background: linear-gradient(145deg, rgba(20,29,46,0.92), rgba(14,21,34,0.96));
+      border: 1px solid var(--border);
+      border-radius: 22px;
+      padding: 28px;
+      margin-bottom: 24px;
+      box-shadow: 0 24px 60px rgba(0,0,0,0.45);
+    }
+
+    .download-row {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 12px;
+      align-items: center;
+      margin-bottom: 20px;
+    }
+
+    .btn-primary {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 10px;
+      background: linear-gradient(135deg, var(--blue), #2563EB);
+      color: #fff;
+      text-decoration: none;
+      font-weight: 600;
+      font-size: 1rem;
+      padding: 15px 26px;
+      border-radius: 14px;
+      border: 1px solid rgba(96,165,250,0.5);
+      box-shadow: 0 10px 28px rgba(59,130,246,0.32);
+      transition: transform 0.15s ease, filter 0.15s ease;
+    }
+
+    .btn-primary:hover { transform: translateY(-1px); filter: brightness(1.08); }
+
+    .btn-secondary {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 8px;
+      background: var(--card);
+      color: var(--text);
+      text-decoration: none;
+      font-weight: 500;
+      font-size: 0.95rem;
+      padding: 15px 20px;
+      border-radius: 14px;
+      border: 1px solid var(--border);
+      transition: border-color 0.15s ease;
+    }
+
+    .btn-secondary:hover { border-color: var(--blue-bright); }
+
+    .meta-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
+      gap: 12px;
+      margin-top: 10px;
+    }
+
+    .meta-item {
+      background: rgba(7,11,18,0.65);
+      border: 1px solid rgba(36,50,75,0.85);
+      border-radius: 12px;
+      padding: 12px 14px;
+    }
+
+    .meta-label {
+      font-family: 'JetBrains Mono', monospace;
+      font-size: 10px;
+      text-transform: uppercase;
+      letter-spacing: 0.06em;
+      color: var(--dim);
+      margin-bottom: 4px;
+    }
+
+    .meta-value {
+      font-family: 'JetBrains Mono', monospace;
+      font-size: 13px;
+      color: var(--text);
+      word-break: break-all;
+    }
+
+    .sha-box {
+      margin-top: 14px;
+      padding: 12px 14px;
+      border-radius: 12px;
+      background: rgba(7,11,18,0.75);
+      border: 1px solid rgba(36,50,75,0.8);
+      font-family: 'JetBrains Mono', monospace;
+      font-size: 11px;
+      color: var(--muted);
+      word-break: break-all;
+    }
+
+    .balls {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      align-items: center;
+      margin-top: 18px;
+    }
+
+    .ball {
+      width: 34px;
+      height: 34px;
+      border-radius: 50%;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      font-family: 'JetBrains Mono', monospace;
+      font-size: 12px;
+      font-weight: 700;
+      border: 1.5px solid;
+    }
+
+    .ball-em { background: radial-gradient(circle at 35% 30%, #28487D, #132441); border-color: rgba(59,130,246,0.8); color: #fff; }
+    .ball-star { background: radial-gradient(circle at 35% 30%, #5A4311, #2C2008); border-color: rgba(245,183,49,0.9); color: var(--gold); }
+    .ball-sl { background: radial-gradient(circle at 35% 30%, #6B2028, #2F0F13); border-color: rgba(239,68,68,0.85); color: #fff; }
+    .ball-lucky { background: radial-gradient(circle at 35% 30%, #13503D, #0A281F); border-color: rgba(16,185,129,0.9); color: var(--mint); }
+
+    .section-title {
+      font-family: 'Space Grotesk', sans-serif;
+      font-size: 1.35rem;
+      margin: 28px 0 14px;
+    }
+
+    .features {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(250px, 1fr));
+      gap: 14px;
+    }
+
+    .feature-card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 16px;
+      padding: 18px;
+    }
+
+    .feature-card h3 {
+      font-size: 1rem;
+      margin-bottom: 6px;
+      color: var(--text);
+    }
+
+    .feature-card p {
+      font-size: 0.9rem;
+      color: var(--muted);
+    }
+
+    .install-steps {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 16px;
+      padding: 20px 22px;
+      list-style-position: inside;
+      color: var(--muted);
+      font-size: 0.93rem;
+    }
+
+    .install-steps li + li { margin-top: 8px; }
+    .install-steps strong { color: var(--text); }
+
+    .disclaimer {
+      margin-top: 24px;
+      padding: 14px 16px;
+      border-radius: 14px;
+      background: rgba(245,158,11,0.1);
+      border: 1px solid rgba(245,158,11,0.38);
+      color: #FDE68A;
+      font-size: 0.86rem;
+    }
+
+    footer {
+      margin-top: 34px;
+      text-align: center;
+      color: var(--dim);
+      font-size: 0.82rem;
+    }
+
+    .status-note {
+      font-size: 0.84rem;
+      color: var(--muted);
+    }
+  </style>
+</head>
+<body>
+  <main class="container">
+    <div class="badge"><span class="dot"></span> CYBER LOTTO INTELLIGENCE · ANDROID APK</div>
+    <h1>Cyber Lotto Analyse</h1>
+    <p class="subtitle">
+      Datenorientierte Statistik-, Backtesting- und Lernprotokoll-App für
+      <strong>EuroMillions</strong> (5 aus 1–50 + 2 Sterne) und
+      <strong>Swiss Lotto</strong> (6 aus 1–42 + 1 Glückszahl).
+      Transparent, überprüfbar und ohne erfundene Ziehungszahlen.
+    </p>
+
+    <section class="hero-card">
+      <div class="download-row">
+        <a id="download-apk" class="btn-primary" href="./cyber-lotto-analyse.apk" download="cyber-lotto-analyse.apk">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/>
+            <polyline points="7 10 12 15 17 10"/>
+            <line x1="12" y1="15" x2="12" y2="3"/>
+          </svg>
+          APK herunterladen
+        </a>
+        <a id="release-link" class="btn-secondary" href="./cyber-lotto-analyse.apk" target="_blank" rel="noopener noreferrer">
+          GitHub Release öffnen
+        </a>
+      </div>
+
+      <p id="build-status" class="status-note">Lade aktuelle Build-Metadaten…</p>
+
+      <div class="meta-grid">
+        <div class="meta-item">
+          <div class="meta-label">Version</div>
+          <div id="meta-version" class="meta-value">1.0</div>
+        </div>
+        <div class="meta-item">
+          <div class="meta-label">Dateigrösse</div>
+          <div id="meta-size" class="meta-value">–</div>
+        </div>
+        <div class="meta-item">
+          <div class="meta-label">Erstellt am</div>
+          <div id="meta-date" class="meta-value">–</div>
+        </div>
+        <div class="meta-item">
+          <div class="meta-label">Commit</div>
+          <div id="meta-commit" class="meta-value">–</div>
+        </div>
+      </div>
+
+      <div class="sha-box">
+        <span style="color:#64748B;">SHA-256: </span><span id="meta-sha">Wird nach GitHub-Actions-Build automatisch eingetragen</span>
+      </div>
+
+      <div class="balls" aria-label="Beispielhafte Darstellung der Spielformate">
+        <span class="ball ball-em">05</span>
+        <span class="ball ball-em">14</span>
+        <span class="ball ball-em">23</span>
+        <span class="ball ball-em">38</span>
+        <span class="ball ball-em">49</span>
+        <span class="ball ball-star">03</span>
+        <span class="ball ball-star">09</span>
+        <span style="width:12px;"></span>
+        <span class="ball ball-sl">04</span>
+        <span class="ball ball-sl">12</span>
+        <span class="ball ball-sl">19</span>
+        <span class="ball ball-sl">27</span>
+        <span class="ball ball-sl">34</span>
+        <span class="ball ball-sl">41</span>
+        <span class="ball ball-lucky">06</span>
+      </div>
+    </section>
+
+    <h2 class="section-title">Funktionen</h2>
+    <section class="features">
+      <article class="feature-card">
+        <h3>Live-Recherche &amp; Datenqualität</h3>
+        <p>Prüft offizielle EuroMillions- und Swiss-Lotto-Quellen, erkennt Duplikate, Konflikte sowie fehlende Ziehungstermine.</p>
+      </article>
+      <article class="feature-card">
+        <h3>Vollständige Statistik-Engine</h3>
+        <p>Häufigkeiten, Abstände, Paare, Nachbarn, Gerade/Ungerade, Hoch/Tief, Zahlenbereiche, Zusatznummern und Chi²-Test.</p>
+      </article>
+      <article class="feature-card">
+        <h3>Walk-Forward-Backtesting</h3>
+        <p>Vergleicht 6 Modelle streng Out-of-Sample gegen die Zufallsbasis inklusive z-Score, p-Wert und Overfitting-Schutz.</p>
+      </article>
+      <article class="feature-card">
+        <h3>Langzeitgedächtnis &amp; Export</h3>
+        <p>Lokale SQLite-Datenbank (Room) für Ziehungen, Tipp-Pakete, Trefferauswertungen sowie JSON-/CSV-Import und -Export.</p>
+      </article>
+    </section>
+
+    <h2 class="section-title">Installation auf Android</h2>
+    <ol class="install-steps">
+      <li>Tippe oben auf <strong>APK herunterladen</strong> (Android 7.0 / API 24 oder neuer).</li>
+      <li>Öffne die heruntergeladene Datei <strong>cyber-lotto-analyse.apk</strong>.</li>
+      <li>Erlaube bei Bedarf <strong>„Aus dieser Quelle installieren“</strong> für deinen Browser.</li>
+      <li>Installiere und starte <strong>Cyber Lotto AI</strong>.</li>
+    </ol>
+
+    <div class="disclaimer">
+      <strong>Transparenzhinweis:</strong> Alle generierten Zahlenkombinationen sind rein statistische Vorschläge und ausdrücklich <strong>keine Gewinnprognosen</strong>. Vergangene Ziehungen erhöhen nicht die Wahrscheinlichkeit einzelner Zahlen (Schutz vor dem Spielerfehlschluss).
+    </div>
+
+    <footer>
+      Cyber Lotto Analyse · Automatisch gebaut via GitHub Actions &amp; veröffentlicht auf GitHub Pages
+    </footer>
+  </main>
+
+  <script>
+    fetch('./build-info.json', { cache: 'no-store' })
+      .then((res) => {
+        if (!res.ok) throw new Error('Build-Metadaten nicht gefunden');
+        return res.json();
+      })
+      .then((info) => {
+        document.getElementById('meta-version').textContent = info.version || '1.0';
+        document.getElementById('meta-size').textContent = info.sizeMb || '–';
+        document.getElementById('meta-date').textContent = info.buildDate || '–';
+        document.getElementById('meta-commit').textContent = info.commitSha || '–';
+        document.getElementById('meta-sha').textContent = info.sha256 || '–';
+        document.getElementById('build-status').textContent =
+          'Aktueller Release-Build bereit zum direkten Download.';
+
+        if (info.apkFile) {
+          document.getElementById('download-apk').setAttribute('href', './' + encodeURIComponent(info.apkFile));
+        }
+        if (info.releaseUrl && /^https:\/\/github\.com\//.test(info.releaseUrl)) {
+          document.getElementById('release-link').setAttribute('href', info.releaseUrl);
+        }
+      })
+      .catch(() => {
+        document.getElementById('build-status').textContent =
+          'Hinweis: Build-Metadaten werden automatisch beim ersten GitHub-Actions-Lauf befüllt.';
+      });
+  </script>
+</body>
+</html>
