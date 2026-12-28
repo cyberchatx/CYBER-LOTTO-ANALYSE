@@ -81,29 +81,46 @@ jobs:
           echo "Installierte Android-Plattformen:"
           ls -la "$SDK_DIR/platforms" "$SDK_DIR/build-tools"
 
-      - name: Gradle Cache & Wrapper einrichten
+      - name: Gradle 9.3.1 einrichten
         uses: gradle/actions/setup-gradle@v6
         with:
-          cache-provider: basic
+          gradle-version: "9.3.1"
+          cache-disabled: true
 
       - name: Debug-Keystore für CI bereitstellen und prüfen
         shell: bash
         run: |
-          if [ ! -f debug.keystore ]; then
-            if [ -f debug.keystore.base64 ]; then
-              tr -d '[:space:]' < debug.keystore.base64 | base64 -d > debug.keystore
-            else
-              keytool -genkeypair -v \
-                -keystore debug.keystore \
-                -storepass android \
-                -alias androiddebugkey \
-                -keypass android \
-                -keyalg RSA \
-                -keysize 2048 \
-                -validity 10000 \
-                -dname "CN=Android Debug,O=Android,C=US"
+          if [ -f debug.keystore ]; then
+            if ! keytool -list -keystore debug.keystore -storepass android >/dev/null 2>&1; then
+              echo "Vorhandener debug.keystore ist ungültig, erstelle neu..."
+              rm -f debug.keystore
             fi
           fi
+
+          if [ ! -f debug.keystore ] && [ -s debug.keystore.base64 ]; then
+            if tr -d '[:space:]' < debug.keystore.base64 | base64 -d > debug.keystore 2>/dev/null; then
+              if ! keytool -list -keystore debug.keystore -storepass android >/dev/null 2>&1; then
+                echo "Dekodierter debug.keystore.base64 ist ungültig, generiere frischen Keystore..."
+                rm -f debug.keystore
+              fi
+            else
+              echo "base64-Dekodierung fehlgeschlagen, generiere frischen Keystore..."
+              rm -f debug.keystore
+            fi
+          fi
+
+          if [ ! -f debug.keystore ]; then
+            keytool -genkeypair -v \
+              -keystore debug.keystore \
+              -storepass android \
+              -alias androiddebugkey \
+              -keypass android \
+              -keyalg RSA \
+              -keysize 2048 \
+              -validity 10000 \
+              -dname "CN=Android Debug,O=Android,C=US"
+          fi
+
           keytool -list -keystore debug.keystore -storepass android >/dev/null
           echo "Debug-Keystore ist gültig."
 
@@ -112,15 +129,28 @@ jobs:
         env:
           JAVA_TOOL_OPTIONS: "-Dfile.encoding=UTF-8"
         run: |
-          if [ -f ./gradlew ] && [ -f ./gradle/wrapper/gradle-wrapper.jar ]; then
+          echo "Prüfe Projekt-Dateien:"
+          ls -la .
+          ls -la gradle/wrapper 2>/dev/null || echo "Hinweis: gradle/wrapper nicht vorhanden."
+
+          GRADLE_CMD=""
+          if [ -f ./gradlew ] && [ -s ./gradle/wrapper/gradle-wrapper.jar ]; then
+            echo "Nutze Projekt-Gradle-Wrapper (./gradlew)..."
             sed -i 's/\r$//' ./gradlew
             chmod +x ./gradlew
-            ./gradlew :app:assembleDebug --no-daemon --stacktrace \
-              -Dorg.gradle.jvmargs="-Xmx3g -Dfile.encoding=UTF-8"
+            GRADLE_CMD="./gradlew"
+          elif command -v gradle >/dev/null 2>&1; then
+            echo "gradle-wrapper.jar fehlt — nutze vorinstalliertes Gradle ($(gradle --version | head -n 3 | tr '\n' ' '))..."
+            GRADLE_CMD="gradle"
           else
-            echo "gradlew oder gradle-wrapper.jar fehlt im Repository!" >&2
-            exit 1
+            echo "Weder Wrapper noch systemweites Gradle gefunden — lade Gradle 9.3.1 direkt..."
+            curl -fsSL "https://services.gradle.org/distributions/gradle-9.3.1-bin.zip" -o /tmp/gradle-9.3.1.zip
+            unzip -q /tmp/gradle-9.3.1.zip -d /tmp
+            GRADLE_CMD="/tmp/gradle-9.3.1/bin/gradle"
           fi
+
+          "$GRADLE_CMD" :app:assembleDebug --no-daemon --stacktrace \
+            -Dorg.gradle.jvmargs="-Xmx3g -Dfile.encoding=UTF-8"
 
       - name: GitHub Pages Bundle mit APK und Build-Infos vorbereiten
         id: bundle
